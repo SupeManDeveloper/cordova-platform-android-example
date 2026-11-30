@@ -39,6 +39,19 @@ Quan sát từ flappy-sontinh-thuytinh (không có banner, chỉ 2 flow):
 
 Khi thêm app mới, ưu tiên theo đúng 2 pattern này trừ khi user yêu cầu khác (vd thêm banner).
 
+## Ẩn UI liên quan ads ở các bản build KHÔNG phải Cordova
+
+AdMob CHỈ chạy được trong app Cordova thật (có `window.admob` do plugin `admob-plus-cordova` inject vào WebView Android) — các bản build KHÁC của cùng game (web thường, PWA, itch.io, gamecotich.com — xem skill `game-multi-channel-build`) KHÔNG BAO GIỜ có ads hoạt động, vì chạy trong browser bình thường, không có plugin.
+
+Code đã có sẵn flag build-time đúng việc này: `import.meta.env.VITE_ENABLE_CORDOVA === "true"`, set theo build target ngay trong `vite.config.ts` của app (`isCordova = mode === 'cordova'`) — chỉ `true` khi build `cordova`, còn `web`/`pwa`/`itch` luôn `false`. Component `CordovaInit.tsx` (nơi gọi `admob.start()`, đăng ký rewarded/interstitial) đã mount có điều kiện theo đúng flag này ở `main.tsx`/`AppRouter.tsx`:
+```tsx
+{import.meta.env.VITE_ENABLE_CORDOVA === "true" && <CordovaInit />}
+```
+
+QUY TẮC: MỌI UI liên quan tới ads (nút "xem quảng cáo để hồi sinh/nhận thêm", banner, placeholder quảng cáo...) phải tự kiểm tra đúng flag này và ẨN HẲN (không render / không thêm vào UI) khi KHÔNG phải build Cordova — không chỉ dựa vào để hàm gọi ad (`showRewardedAd()`, event `ad:showReward`,...) tự fail-silent. Lý do: nếu không có listener (vì `CordovaInit` không mount ở build web/pwa/itch), nút vẫn hiện, user bấm vào, nút tự disable/đổi alpha chờ phản hồi nhưng KHÔNG CÓ AI trả lời lại — nút bị "treo" vĩnh viễn, trông như app bị lỗi, dù code không throw exception gì.
+
+Ví dụ thực tế đã phát hiện: `apps/flappy-sontinh-thuytinh/src/game/scenes/GameScene.ts` (nút revive trong `showGameOver`) emit `gameEvents.emit("ad:showReward", callback)` nhưng KHÔNG check `import.meta.env.VITE_ENABLE_CORDOVA` trước khi tạo nút — ở bản web/pwa/itch/gamecotich, nút này luôn hiện và luôn bị treo khi bấm vì không có `CordovaInit` lắng nghe event. Khi rà app nào có pattern tương tự (nút tạo trong Phaser `Scene`, không phải component React), đọc trực tiếp `import.meta.env.VITE_ENABLE_CORDOVA` ngay trong file `.ts` đó (Vite inline hằng số này lúc build, không cần qua React) để quyết định có tạo/add nút vào container hay không — không tạo nút ads trong `Scene` nếu flag là `"false"`.
+
 ## Lỗi native AdActivity hở viewport (không phải CSS)
 
 AdActivity của AdMob là 1 **Activity Android riêng, native**, không phải WebView/CSS của app — nên "quảng cáo bị hở mép/lộ app phía sau" không sửa được bằng CSS. Nguyên nhân thường gặp: Activity không enforce immersive mode (ẩn status/nav bar) đủ bền — chỉ set 1 lần ở lifecycle callback (`onCreate`/`onResume`) không đủ, hệ thống có thể tự thò thanh bar ra lại khi layout đổi (xoay màn hình, bàn phím, notch...).
